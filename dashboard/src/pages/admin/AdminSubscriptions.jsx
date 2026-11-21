@@ -31,6 +31,7 @@ function fmtDate(d) {
 }
 
 function statusBadge(owner) {
+  owner = { ...owner, subscriptionStatus: owner.displayedStatus || owner.subscriptionStatus };
   if (owner.cancelAtPeriodEnd) {
     return { label: 'Canceling', className: 'text-amber-300 border-amber-400/30 bg-amber-500/10' };
   }
