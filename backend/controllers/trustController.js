@@ -1,6 +1,7 @@
 import Store from '../models/Store.js';
 import Review from '../models/Review.js';
 import { makePublicSlug, frontendBaseUrl } from '../utils/activityLog.js';
+import { visibleReviewClause } from '../utils/visibleReviews.js';
 
 export const getPublicTrustPage = async (req, res) => {
   try {
@@ -17,11 +18,10 @@ export const getPublicTrustPage = async (req, res) => {
       return res.status(404).json({ message: 'Trust page not found.' });
     }
 
-    const reviews = await Review.find({
+    const reviews = await Review.find(visibleReviewClause({
       store: store._id,
       status: 'approved',
-      isDeleted: { $ne: true },
-    })
+    }))
       .sort({ createdAt: -1 })
       .limit(24)
       .select('customerName rating comment createdAt productTitle isVerifiedBuyer source')
@@ -29,11 +29,10 @@ export const getPublicTrustPage = async (req, res) => {
 
     const agg = await Review.aggregate([
       {
-        $match: {
+        $match: visibleReviewClause({
           store: store._id,
           status: 'approved',
-          isDeleted: { $ne: true },
-        },
+        }),
       },
       {
         $group: {

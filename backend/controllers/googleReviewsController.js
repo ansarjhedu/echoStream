@@ -94,6 +94,15 @@ const disconnectGoogleReviews = async (req, res) => {
       importedCount: store.googleReviews?.importedCount || 0,
     };
     await store.save();
+    await Review.updateMany(
+      { store: store._id, source: { $in: ['google', 'google_preview'] } },
+      { $set: { isDeleted: true, deletedAt: new Date() } }
+    );
+    const product = await Product.findOne({
+      store: store._id,
+      productHandle: googleProductHandle(store.storeType),
+    }).setOptions({ includeDeleted: true });
+    if (product) await recalculateProductStats(product._id);
     return res.status(200).json({ data: store.googleReviews, message: 'Google Reviews disconnected.' });
   } catch (error) {
     console.log(error);
@@ -163,15 +172,26 @@ const syncGoogleReviews = async (req, res) => {
     const store = req.store;
     const live = placesApiConfigured();
 
-    // Without a billed Places key, run the same pipeline on sample reviews.
+    // Without a billed Places key, return samples for Design Lab only. Never publish them.
     if (!live) {
-      store.googleReviews = {
-        ...(store.googleReviews?.toObject?.() || store.googleReviews || {}),
-        placeId: store.googleReviews?.placeId || 'preview',
-        businessName: store.googleReviews?.businessName || store.storeName || 'Preview listing',
-        minRating: store.googleReviews?.minRating || 1,
-        connected: true,
-      };
+      const minRating = store.googleReviews?.minRating || 1;
+      const previewReviews = PREVIEW_REVIEWS.filter((gr) => Number(gr.rating) >= minRating).map((gr) => ({
+        customerName: gr.author_name,
+        rating: gr.rating,
+        comment: gr.text,
+        source: 'google_preview',
+      }));
+      return res.status(200).json({
+        data: {
+          googleReviews: store.googleReviews || {},
+          previewReviews,
+          imported: 0,
+          skipped: 0,
+          availableFromGoogle: PREVIEW_REVIEWS.length,
+        },
+        preview: true,
+        message: 'Preview only. Sample reviews were not saved and will not appear on the public widget.',
+      });
     } else if (!store.googleReviews?.connected || !store.googleReviews?.placeId) {
       return res.status(400).json({ message: 'Connect a Google Place ID before syncing.' });
     }

@@ -1,6 +1,7 @@
 import Product from "../models/Product.js";
 import Review from "../models/Review.js";
 import mongoose from "mongoose";
+import { visibleReviewClause } from "../utils/visibleReviews.js";
 
 /**
  * Find or create product by handle. Reuses soft-hidden products so merchants
@@ -84,11 +85,10 @@ const recalculateProductStats = async (productId) => {
 
   const stats = await Review.aggregate([
     {
-      $match: {
+      $match: visibleReviewClause({
         product: pid,
         status: 'approved',
-        isDeleted: { $ne: true },
-      },
+      }),
     },
     {
       $group: {
