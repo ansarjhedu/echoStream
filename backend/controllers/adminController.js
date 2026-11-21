@@ -4,9 +4,9 @@ import Review from "../models/Review.js";
 import Product from "../models/Product.js";
 import Support from "../models/Support.js";
 import mongoose from "mongoose";
-import crypto from "crypto";
 import { notifyUser } from "../services/notificationService.js";
-import { resolvePlanId } from "../utils/plans.js";
+import { deriveBillingView, resolvePlanId } from "../utils/plans.js";
+import { omitVerificationSecret } from "../utils/storeSecret.js";
 
 const listUsers=async(req,res)=>{
 
@@ -101,11 +101,16 @@ const listStores=async(req,res)=>{
     try {
         const stores=await Store.find({}).sort({createdAt:-1});
         const storesWithOwner=await Promise.all(stores.map(async(store)=>{
-            const owner=await User.findById(store.owner);
-           
+            let owner = null;
+            if (store.owner) {
+                owner = await User.findById(store.owner).select('userName isDeleted');
+            }
+            const ownerMissing = !owner || owner.isDeleted;
+            const safeStore = omitVerificationSecret(store);
             return {
-                ...store._doc,
-                ownerName: owner ? owner.userName : "Unknown"
+                ...safeStore,
+                ownerName: ownerMissing ? "Unknown" : owner.userName,
+                ownerMissing,
             }
         }));
      
@@ -134,7 +139,7 @@ const listStores=async(req,res)=>{
 const updateStore=async(req,res)=>{
     try {
         const storeId=req.params.id;
-        const {status}=req.body;
+        const {status}=req.body || {};
         if(!["live", "suspended"].includes(status)){
             return res.status(400).json({message:"Invalid status value provided"})
         }
@@ -143,8 +148,7 @@ const updateStore=async(req,res)=>{
             {
                 status: status==="live"?"live":"suspended",
                 isActive: status==="live"?true:false,
-                apiKey: status === "live" ? crypto.randomBytes(16).toString("hex") : null // Generate API key if going live and doesn't have one, else nullify it
-
+                suspendedByPlatform: status !== "live",
             },
             {new:true}
         );
@@ -258,7 +262,7 @@ const getTicketsFromUsers=async(req,res)=>{
 const replyToTicket=async(req,res)=>{
     try {
         const ticketId=req.params.id;
-        const {content}=req.body;
+        const {content}=(req.body || {});
         if(!content){
             return res.status(400).json({message:"Reply content cannot be empty"})
         }
@@ -438,8 +442,12 @@ const listSubscriptions = async (req, res) => {
         };
 
         return res.status(200).json({
-            data: owners.map((o) => ({
+            data: owners.map((o) => {
+                const view = deriveBillingView(o);
+                return {
                 ...o,
+                displayedPlan: view.planId,
+                displayedStatus: view.subscriptionStatus,
                 planLabel:
                     resolvePlanId(o.plan) === 'pro'
                         ? 'Pro'
@@ -448,7 +456,8 @@ const listSubscriptions = async (req, res) => {
                           : 'Free',
                 renewingMonthly:
                     o.subscriptionStatus === 'active' && !o.cancelAtPeriodEnd,
-            })),
+                };
+            }),
             summary,
             message: 'Subscriptions listed successfully',
         });
