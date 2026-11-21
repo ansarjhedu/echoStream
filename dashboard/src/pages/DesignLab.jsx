@@ -336,6 +336,7 @@ export default function DesignLab() {
   const [widgetStats, setWidgetStats] = useState(null);
   const [secretCopied, setSecretCopied] = useState(false);
   const [rotatingSecret, setRotatingSecret] = useState(false);
+  const [regeneratingKey, setRegeneratingKey] = useState(false);
   const isOwner = user?.role === 'owner';
   const verificationSecret = isOwner ? activeStore?.verificationSecret || '' : '';
 
@@ -420,6 +421,25 @@ export default function DesignLab() {
       toast.error('Failed to publish widget design.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const regenerateKey = async () => {
+    if (!isOwner || !activeStore?._id || regeneratingKey) return;
+    const confirmed = window.confirm(
+      'Generate a new API key? Old embed snippets will stop working until you paste the new one.'
+    );
+    if (!confirmed) return;
+    setRegeneratingKey(true);
+    try {
+      const res = await api.post(`/store/${activeStore._id}/regenerate-key`);
+      const next = res.data?.data?.apiKey;
+      if (next) setActiveStore({ ...activeStore, apiKey: next });
+      toast.success('New API key generated. Old embed snippets will stop working.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not generate a new API key.');
+    } finally {
+      setRegeneratingKey(false);
     }
   };
 
@@ -800,6 +820,21 @@ export default function DesignLab() {
             <p className="px-4 pt-3 text-[11px] text-amber-400/90 leading-relaxed">
               {SNIPPET_HINTS[snippetMode]}
             </p>
+            {isOwner ? (
+              <div className="px-4 pt-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                <p className="text-[11px] text-amber-300/90 leading-relaxed flex-1">
+                  Generating a new key makes every snippet already on your site stop working.
+                </p>
+                <button
+                  type="button"
+                  onClick={regenerateKey}
+                  disabled={regeneratingKey}
+                  className="shrink-0 min-h-10 px-3 rounded-xl border border-amber-400/30 bg-amber-500/10 text-xs font-bold text-amber-200"
+                >
+                  {regeneratingKey ? 'Generating…' : 'Generate new key'}
+                </button>
+              </div>
+            ) : null}
             <pre className="p-4 md:p-6 text-xs font-mono text-purple-300 overflow-x-auto no-scrollbar">
               <code>{scriptCode}</code>
             </pre>

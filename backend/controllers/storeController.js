@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import Store from '../models/Store.js'
 import Product from '../models/Product.js';
 import Review from '../models/Review.js';
@@ -593,4 +594,28 @@ const rotateVerificationSecret = async (req, res) => {
     }
 };
 
-export { createStore, myStores, getStoreById, updateStoreStatus, updateStoreDetails, hideProduct, unhideProduct, deleteStore, getStoreAnalytics, getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl, rotateVerificationSecret };
+const regenerateApiKey = async (req, res) => {
+    try {
+        if (req.user.role !== 'owner') {
+            return res.status(403).json({ message: 'Only the store owner can generate a new API key.' });
+        }
+        const store = await Store.findById(req.store._id);
+        if (!store || store.isDeleted) {
+            return res.status(404).json({ message: 'Store not found.' });
+        }
+        if (store.status === 'suspended' || store.suspendedByPlatform) {
+            return res.status(403).json({ message: 'This store is suspended. Generate a new key after it is live again.' });
+        }
+        store.apiKey = crypto.randomBytes(16).toString('hex');
+        await store.save();
+        return res.status(200).json({
+            data: { apiKey: store.apiKey },
+            message: 'New API key generated. Old embed snippets will stop working.',
+        });
+    } catch (error) {
+        console.error('regenerateApiKey', error);
+        return res.status(500).json({ message: 'Failed to generate a new API key.' });
+    }
+};
+
+export { createStore, myStores, getStoreById, updateStoreStatus, updateStoreDetails, hideProduct, unhideProduct, deleteStore, getStoreAnalytics, getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl, rotateVerificationSecret, regenerateApiKey };

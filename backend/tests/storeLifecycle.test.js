@@ -53,3 +53,51 @@ describe('store suspension and embed keys', () => {
     expect(live.status).toBe(200);
   });
 });
+
+describe('regenerate embed key', () => {
+  it('lets the owner replace the key and refuses staff and suspended stores', async () => {
+    const owner = await makeUser();
+    const staff = await makeUser({
+      role: 'staff',
+      parentAccount: owner._id,
+      userName: 'Store Staff',
+      permissions: ['settings'],
+    });
+    const store = await makeStore(owner);
+    const original = store.apiKey;
+
+    const deniedStaff = await request(app)
+      .post(`/api/store/${store._id}/regenerate-key`)
+      .set(auth(staff));
+    expect(deniedStaff.status).toBe(403);
+    expect((await Store.findById(store._id)).apiKey).toBe(original);
+
+    const generated = await request(app)
+      .post(`/api/store/${store._id}/regenerate-key`)
+      .set(auth(owner));
+    expect(generated.status).toBe(200);
+    expect(generated.body.data.apiKey).toMatch(/^[a-f0-9]{32}$/);
+    expect(generated.body.data.apiKey).not.toBe(original);
+    expect(generated.body.data.verificationSecret).toBeUndefined();
+
+    const oldEmbed = await request(app)
+      .get('/api/public/products/blue-tee/reviews')
+      .set('x-api-key', original);
+    expect(oldEmbed.status).toBe(401);
+    const newEmbed = await request(app)
+      .get('/api/public/products/blue-tee/reviews')
+      .set('x-api-key', generated.body.data.apiKey);
+    expect(newEmbed.status).toBe(200);
+
+    await Store.updateOne(
+      { _id: store._id },
+      { status: 'suspended', isActive: false, suspendedByPlatform: true }
+    );
+    const current = generated.body.data.apiKey;
+    const deniedSuspended = await request(app)
+      .post(`/api/store/${store._id}/regenerate-key`)
+      .set(auth(owner));
+    expect(deniedSuspended.status).toBe(403);
+    expect((await Store.findById(store._id)).apiKey).toBe(current);
+  });
+});

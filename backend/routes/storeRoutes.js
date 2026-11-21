@@ -1,7 +1,7 @@
 import { Router } from "express";
 import {authUser,authStore,checkPermission,checkStoreScopedAccess} from "../middlewares/authUser.js";
 import multer from "multer";
-import { createStore, myStores,getStoreById,updateStoreStatus,updateStoreDetails,getStoreAnalytics , getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl, hideProduct, unhideProduct, rotateVerificationSecret} from "../controllers/storeController.js";
+import { createStore, myStores,getStoreById,updateStoreStatus,updateStoreDetails,getStoreAnalytics , getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl, hideProduct, unhideProduct, rotateVerificationSecret, regenerateApiKey} from "../controllers/storeController.js";
 import { getStoreProducts, merchantReplyToReview, getReviews, hideReview, unhideReview, bulkHideByRating, exportReviewsXml, importReviews } from "../controllers/reviewController.js";
 import {
   connectGoogleReviews,
@@ -35,6 +35,7 @@ storeRouter.post('/preview-url', authUser, previewStoreUrl)
 storeRouter.get('/:id',authUser,authStore,getStoreById);
 storeRouter.patch('/:id/status',authUser,authStore,updateStoreStatus);
 storeRouter.post('/:id/verification-secret/rotate', authUser, authStore, rotateVerificationSecret);
+storeRouter.post('/:id/regenerate-key', authUser, authStore, regenerateApiKey);
 storeRouter.patch('/:id/details',authUser,authStore,updateStoreDetails);
 storeRouter.get('/:id/analytics', authUser, authStore, checkStoreScopedAccess, getStoreAnalytics);
 storeRouter.get('/:id/widget-stats', authUser, authStore, checkStoreScopedAccess, getWidgetStats);
