@@ -25,6 +25,7 @@ const reviewRequestSchema = new mongoose.Schema(
 );
 
 reviewRequestSchema.index({ store: 1, createdAt: -1 });
+reviewRequestSchema.index({ store: 1, customerEmail: 1, productHandle: 1, createdAt: -1 });
 
 const ReviewRequest = mongoose.model('ReviewRequest', reviewRequestSchema);
 export default ReviewRequest;

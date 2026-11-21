@@ -4,6 +4,7 @@ import Token from "../models/Token.js";
 import Support from "../models/Support.js";
 import sendEmail from "../utils/sendEmail.js";
 import { personNameError } from "../utils/personName.js";
+import { escapeHtml } from "../utils/escapeHtml.js";
 
 const PLATFORM_PERMISSIONS = [
     'stores_read',
@@ -44,18 +45,18 @@ const resolvePlatformPermissions = (storeRole, permissions) => {
 const buildInviteEmailHtml = ({ userName, ownerName, inviteUrl, storeRole }) => `
   <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 600px; margin: 0 auto; border: 1px solid #333; border-radius: 10px; background-color: #0A0F1A; color: #fff;">
       <h2 style="color: #ef4444; text-align: center;">EchoStream Platform Team Invite</h2>
-      <p style="color: #ccc;">Hi ${userName},</p>
-      <p style="color: #ccc;">You've been invited to join <strong style="color:#fff;">${ownerName}</strong>'s Platform Admin team as <strong style="color:#f87171;">${storeRole}</strong>.</p>
+      <p style="color: #ccc;">Hi ${escapeHtml(userName)},</p>
+      <p style="color: #ccc;">You've been invited to join <strong style="color:#fff;">${escapeHtml(ownerName)}</strong>'s Platform Admin team as <strong style="color:#f87171;">${escapeHtml(storeRole)}</strong>.</p>
       <div style="text-align: center; margin: 30px 0;">
-          <a href="${inviteUrl}" style="display:inline-block; background: linear-gradient(90deg,#ef4444,#f97316); color:#fff; text-decoration:none; font-weight:bold; padding:14px 28px; border-radius:12px;">Accept Invitation &amp; Set Password</a>
+          <a href="${escapeHtml(inviteUrl)}" style="display:inline-block; background: linear-gradient(90deg,#ef4444,#f97316); color:#fff; text-decoration:none; font-weight:bold; padding:14px 28px; border-radius:12px;">Accept Invitation &amp; Set Password</a>
       </div>
-      <p style="color: #888; font-size: 12px;">This link expires in 24 hours.<br/><span style="color:#f87171; word-break:break-all;">${inviteUrl}</span></p>
+      <p style="color: #888; font-size: 12px;">This link expires in 24 hours.<br/><span style="color:#f87171; word-break:break-all;">${escapeHtml(inviteUrl)}</span></p>
   </div>
 `;
 
 const invitePlatformStaff = async (req, res) => {
     try {
-        const { email, userName, storeRole, permissions } = req.body;
+        const { email, userName, storeRole, permissions } = req.body || {};
         if (!email || !userName) {
             return res.status(400).json({ message: "Email and userName are required" });
         }
@@ -209,7 +210,7 @@ const resendPlatformInvite = async (req, res) => {
 
 const updatePlatformStaffPermissions = async (req, res) => {
     try {
-        const { storeRole, permissions } = req.body;
+        const { storeRole, permissions } = req.body || {};
         const safeStoreRole = ALLOWED_STORE_ROLES.includes(storeRole) ? storeRole : null;
         if (!safeStoreRole) return res.status(400).json({ message: "Invalid storeRole" });
 

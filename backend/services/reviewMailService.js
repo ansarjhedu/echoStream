@@ -1,6 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import sendEmail from '../utils/sendEmail.js';
 import { isEmailSuppressed } from '../utils/emailCompliance.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
 
 function getGeminiClientOrNull() {
   const apiKey = (process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '').trim();
@@ -10,14 +11,6 @@ function getGeminiClientOrNull() {
   } catch {
     return null;
   }
-}
-
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }
 
 function fallbackCopy({ storeName, customerName, productTitle, rating }) {

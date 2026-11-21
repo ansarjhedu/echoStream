@@ -8,7 +8,10 @@ import {
   buildUnsubscribeUrl,
   isEmailSuppressed,
 } from '../utils/emailCompliance.js';
+import crypto from 'crypto';
 import { frontendBaseUrl, logActivity } from '../utils/activityLog.js';
+import { escapeHtml } from '../utils/escapeHtml.js';
+import { secretsMatch } from '../utils/storeSecret.js';
 
 function reviewCtaUrl(store, productHandle) {
   const handle = encodeURIComponent(productHandle || 'site');
@@ -27,22 +30,61 @@ function reviewCtaUrl(store, productHandle) {
 }
 
 function buildReviewRequestHtml({ storeName, customerName, productTitle, ctaUrl, unsubscribeUrl }) {
-  const greeting = customerName ? `Hi ${customerName},` : 'Hi there,';
-  const productBit = productTitle ? ` about <strong>${productTitle}</strong>` : '';
+  const safeName = escapeHtml(customerName);
+  const safeStore = escapeHtml(storeName);
+  const safeProduct = escapeHtml(productTitle);
+  const safeCta = escapeHtml(ctaUrl);
+  const safeUnsub = escapeHtml(unsubscribeUrl);
+  const greeting = safeName ? `Hi ${safeName},` : 'Hi there,';
+  const productBit = safeProduct ? ` about <strong>${safeProduct}</strong>` : '';
   return `
   <div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;color:#111">
     <p>${greeting}</p>
-    <p>Thank you for shopping with <strong>${storeName}</strong>. We would love your honest feedback${productBit}.</p>
+    <p>Thank you for shopping with <strong>${safeStore}</strong>. We would love your honest feedback${productBit}.</p>
     <p style="margin:28px 0">
-      <a href="${ctaUrl}" style="background:#06b6d4;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">
+      <a href="${safeCta}" style="background:#06b6d4;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:600">
         Leave a review
       </a>
     </p>
     <p style="color:#666;font-size:14px">It only takes a minute and helps other shoppers.</p>
     <p style="color:#999;font-size:12px;margin-top:32px">
-      <a href="${unsubscribeUrl}" style="color:#999">Unsubscribe</a> from emails from ${storeName}.
+      <a href="${safeUnsub}" style="color:#999">Unsubscribe</a> from emails from ${safeStore}.
     </p>
   </div>`;
+}
+
+function reviewRequestDailyCap() {
+  const n = Number(process.env.REVIEW_REQUEST_DAILY_CAP || 50);
+  return Number.isFinite(n) && n > 0 ? n : 50;
+}
+
+async function assertReviewRequestQuota(store, email, productHandle) {
+  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const [forRecipient, forStore] = await Promise.all([
+    ReviewRequest.countDocuments({
+      store: store._id,
+      customerEmail: email,
+      productHandle,
+      createdAt: { $gte: weekAgo },
+      status: { $in: ['queued', 'sent'] },
+    }),
+    ReviewRequest.countDocuments({
+      store: store._id,
+      createdAt: { $gte: dayAgo },
+      status: { $in: ['queued', 'sent'] },
+    }),
+  ]);
+  if (forRecipient >= 1) {
+    const err = new Error('A review request was already sent to this email for this product in the last 7 days.');
+    err.status = 429;
+    throw err;
+  }
+  if (forStore >= reviewRequestDailyCap()) {
+    const err = new Error('This store has reached its daily review-request limit.');
+    err.status = 429;
+    throw err;
+  }
 }
 
 async function sendReviewRequestEmail({ store, email, customerName, productHandle, productTitle, orderId, source, createdBy }) {
@@ -83,15 +125,16 @@ async function sendReviewRequestEmail({ store, email, customerName, productHandl
     ctaUrl: primary,
     unsubscribeUrl: unsubUrl,
   });
+  const safeHosted = escapeHtml(hosted);
 
   try {
     await sendEmail({
       email: normalized,
-      subject: `How was your experience with ${store.storeName}?`,
+      subject: `How was your experience with ${String(store.storeName || 'this store').replace(/[\r\n]/g, ' ')}?`,
       html:
         html +
         (primary !== hosted
-          ? `<p style="font-size:12px;color:#999">Or review here: <a href="${hosted}">${hosted}</a></p>`
+          ? `<p style="font-size:12px;color:#999">Or review here: <a href="${safeHosted}">${safeHosted}</a></p>`
           : ''),
       fromName: store.storeName,
       headers: {
@@ -221,6 +264,7 @@ export const createStoreReviewRequest = async (req, res) => {
     }
 
     const { customerEmail, customerName, productHandle, productTitle, orderId } = req.body || {};
+    await assertReviewRequestQuota(store, String(customerEmail || '').trim().toLowerCase(), String(productHandle || '').trim());
     let title = productTitle;
     const handle = String(productHandle || '').trim();
     if (!handle) {
@@ -254,7 +298,27 @@ export const createStoreReviewRequest = async (req, res) => {
   }
 };
 
-/** Public webhook — API key auth */
+/** Publishable apiKey identifies the store. Sending mail also requires the server secret. */
+export async function requireStoreSecret(req, res, next) {
+  try {
+    const store = await Store.findById(req.store?._id).select('+verificationSecret');
+    const secret = store?.verificationSecret || '';
+    const headerSecret = String(req.headers['x-store-secret'] || '');
+    if (secret && secretsMatch(headerSecret, secret)) return next();
+
+    const signature = String(req.headers['x-store-signature'] || '');
+    if (secret && signature) {
+      const bodyMac = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body || {})).digest('hex');
+      if (secretsMatch(signature, bodyMac)) return next();
+    }
+    return res.status(401).json({ message: 'A server-side store secret is required.' });
+  } catch (error) {
+    console.error('requireStoreSecret', error);
+    return res.status(401).json({ message: 'A server-side store secret is required.' });
+  }
+}
+
+/** Public webhook — API key identifies the store; the server secret authorizes sending. */
 export const createPublicReviewRequest = async (req, res) => {
   try {
     const store = req.store;
@@ -270,6 +334,11 @@ export const createPublicReviewRequest = async (req, res) => {
     if (!handle) {
       return res.status(400).json({ message: 'productHandle is required.' });
     }
+    await assertReviewRequestQuota(
+      store,
+      String(customerEmail || '').trim().toLowerCase(),
+      handle
+    );
 
     let title = productTitle;
     if (!title) {

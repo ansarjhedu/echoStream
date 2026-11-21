@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { escapeHtml } from './escapeHtml.js';
 import EmailSuppression from '../models/EmailSuppression.js';
 
 function secret() {
@@ -87,7 +88,7 @@ export async function handlePublicUnsubscribe(req, res) {
       .send(
         `<html><body style="font-family:system-ui;padding:2rem;max-width:480px;margin:auto">
           <h1>You’re unsubscribed</h1>
-          <p><strong>${parsed.email}</strong> will no longer receive EchoStream store campaigns for this workspace.</p>
+          <p><strong>${escapeHtml(parsed.email)}</strong> will no longer receive EchoStream store campaigns for this workspace.</p>
           <p style="color:#64748b;font-size:14px">Thank-you receipts after a review you submit may still be sent once.</p>
         </body></html>`
       );
