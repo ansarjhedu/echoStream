@@ -6,8 +6,10 @@
 **/.env.*
 !**/.env.example
 
-# FYP proposal artifacts (keep local only)
-scripts/
+# FYP proposal artifacts (keep local only). Backend migration scripts are tracked.
+/scripts/
+backend/scripts/fixGoogleIdIndex.js
+backend/scripts/migrateDisputedReviews.js
 EchoStream-FYP-Proposal*.docx
 UE-FYP-Proposal*.docx
 *.docx
@@ -15,6 +17,10 @@ UE-FYP-Proposal*.docx
 # Python cache
 __pycache__/
 *.pyc
+
+# Test output and the Mongo binary cache used by mongodb-memory-server
+backend/test-results.json
+backend/.mongo-binaries/
 
 # OS / editor
 .DS_Store

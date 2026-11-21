@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon index.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run --reporter=default --reporter=json --outputFile=test-results.json"
   },
   "keywords": [],
   "author": "",
@@ -34,5 +34,10 @@
     "path": "^0.12.7",
     "redis": "^5.11.0",
     "url": "^0.11.4"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^10.2.3",
+    "supertest": "^7.1.4",
+    "vitest": "^3.2.4"
   }
 }
