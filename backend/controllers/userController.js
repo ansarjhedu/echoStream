@@ -15,6 +15,7 @@ import { getPlanLimits, isWithinLimit, resolvePlanId, getEntitlements } from "..
 import Campaign from "../models/Campaign.js";
 import { personNameError } from "../utils/personName.js";
 import { passwordError } from "../utils/passwordRule.js";
+import { escapeHtml } from "../utils/escapeHtml.js";
 
 const googleClient = () => {
   const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim().replace(/^['"]|['"]$/g, '');
@@ -53,12 +54,12 @@ const resolveStaffPermissions = (storeRole, permissions) => {
 const buildInviteEmailHtml = ({ userName, ownerName, inviteUrl, storeRole }) => `
   <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 600px; margin: 0 auto; border: 1px solid #333; border-radius: 10px; background-color: #0A0F1A; color: #fff;">
       <h2 style="color: #06b6d4; text-align: center;">You're Invited to EchoStream</h2>
-      <p style="color: #ccc;">Hi ${userName},</p>
-      <p style="color: #ccc;">You've been invited to join <strong style="color:#fff;">${ownerName}</strong>'s team as <strong style="color:#a855f7;">${storeRole}</strong>.</p>
+      <p style="color: #ccc;">Hi ${escapeHtml(userName)},</p>
+      <p style="color: #ccc;">You've been invited to join <strong style="color:#fff;">${escapeHtml(ownerName)}</strong>'s team as <strong style="color:#a855f7;">${escapeHtml(storeRole)}</strong>.</p>
       <div style="text-align: center; margin: 30px 0;">
-          <a href="${inviteUrl}" style="display:inline-block; background: linear-gradient(90deg,#06b6d4,#a855f7); color:#fff; text-decoration:none; font-weight:bold; padding:14px 28px; border-radius:12px;">Accept Invitation &amp; Set Password</a>
+          <a href="${escapeHtml(inviteUrl)}" style="display:inline-block; background: linear-gradient(90deg,#06b6d4,#a855f7); color:#fff; text-decoration:none; font-weight:bold; padding:14px 28px; border-radius:12px;">Accept Invitation &amp; Set Password</a>
       </div>
-      <p style="color: #888; font-size: 12px;">This link expires in 24 hours. If the button doesn't work, copy this URL:<br/><span style="color:#a855f7; word-break:break-all;">${inviteUrl}</span></p>
+      <p style="color: #888; font-size: 12px;">This link expires in 24 hours. If the button doesn't work, copy this URL:<br/><span style="color:#a855f7; word-break:break-all;">${escapeHtml(inviteUrl)}</span></p>
   </div>
 `;
 
@@ -97,7 +98,7 @@ const resolveUserStaffMeta = async (user) => {
 };
 const registerUser = async (req, res) => {
   try {
-    const { email, password, userName } = req.body;
+    const { email, password, userName } = req.body || {};
     if (!email || !password || !userName) {
       return res.status(400).json({ message: "Please provide all required fields" });
     }
@@ -145,10 +146,10 @@ const registerUser = async (req, res) => {
     const messageHtml = `
       <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 600px; margin: 0 auto; border: 1px solid #333; border-radius: 10px; background-color: #0A0F1A; color: #fff;">
           <h2 style="color: #06b6d4; text-align: center;">Welcome to EchoStream</h2>
-          <p style="color: #ccc;">Hi ${userName},</p>
+          <p style="color: #ccc;">Hi ${escapeHtml(userName)},</p>
           <p style="color: #ccc;">Please verify your email address to complete your registration. Your One-Time Password (OTP) is:</p>
           <div style="text-align: center; margin: 30px 0;">
-              <h1 style="font-size: 36px; letter-spacing: 8px; color: #a855f7; background: rgba(255,255,255,0.05); padding: 10px; border-radius: 10px;">${otp}</h1>
+              <h1 style="font-size: 36px; letter-spacing: 8px; color: #a855f7; background: rgba(255,255,255,0.05); padding: 10px; border-radius: 10px;">${escapeHtml(otp)}</h1>
           </div>
           <p style="color: #ccc;">This code is valid for 10 minutes.</p>
       </div>
@@ -183,7 +184,7 @@ const registerUser = async (req, res) => {
 
 const verifyOTP = async (req, res) => {
     try {
-        const { email, otp } = req.body;
+        const { email, otp } = req.body || {};
 
         if (!email || !otp) return res.status(400).json({ message: "Email and OTP are required" });
 
@@ -227,7 +228,7 @@ const verifyOTP = async (req, res) => {
 
 const resendOTP = async (req, res) => {
     try {
-        const { email } = req.body;
+        const { email } = req.body || {};
         const user = await User.findOne({ email });
 
         if (!user) return res.status(404).json({ message: "User not found" });
@@ -243,7 +244,7 @@ const resendOTP = async (req, res) => {
             <div style="font-family: Arial, sans-serif; padding: 20px;">
                 <h2 style="color: #06b6d4;">EchoStream Security</h2>
                 <p>Your new One-Time Password (OTP) is:</p>
-                <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${otp}</h1>
+                <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${escapeHtml(otp)}</h1>
             </div>
         `;
 
@@ -256,7 +257,7 @@ const resendOTP = async (req, res) => {
 
 const loginUser = async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { email, password } = req.body || {};
         if (!email || !password) return res.status(400).json({ message: "Please provide email and password" });
 
         const user = await User.findOne({ email }).select("+password");
@@ -314,8 +315,13 @@ const logoutUser = async (req, res) => {
   const refreshToken = req.cookies.refreshToken;
 
   if (refreshToken) {
-    // 1. Delete from Database (Crucial for Revocation)
-    await Token.findOneAndDelete({ refreshToken: refreshToken });
+    const dbToken = await Token.findOne({ refreshToken });
+    if (dbToken?.user) {
+      await User.updateOne({ _id: dbToken.user }, { $inc: { tokenVersion: 1 } });
+      await Token.deleteMany({ user: dbToken.user });
+    } else {
+      await Token.findOneAndDelete({ refreshToken });
+    }
   }
 
   // 2. Clear Cookie
@@ -384,11 +390,49 @@ const logoutUser = async (req, res) => {
             }
         }
 
-        //delete the old refresh token from database (optional but good for security)
-        await Token.findOneAndDelete({ _id: dbToken._id });
+        const cookieOpts = {
+            httpOnly: true,
+            sameSite: process.env.NODE_ENV === "production" ? "None" : "Strict",
+            secure: process.env.NODE_ENV === "production",
+            path: "/",
+            maxAge: 7 * 24 * 60 * 60 * 1000,
+        };
 
+        // Reuse within the grace window returns the same new pair (aborted navigation).
+        if (dbToken.replacedBy && dbToken.graceUntil && dbToken.graceUntil.getTime() > Date.now() && dbToken.successorAccessToken) {
+            res.cookie("refreshToken", dbToken.replacedBy, cookieOpts);
+            const staffMeta = await resolveUserStaffMeta(user);
+            return res.status(200).json({
+                accessToken: dbToken.successorAccessToken,
+                user: buildUserPayload(user, null, staffMeta),
+            });
+        }
+        if (dbToken.replacedBy) {
+            await Token.deleteOne({ _id: dbToken._id });
+            res.clearCookie("refreshToken");
+            return res.status(401).json({ message: "Session expired" });
+        }
 
-        const accessToken = await generateToken(user, res);
+        const accessToken = jwt.sign({
+            userId: user._id,
+            tokenVersion: user.tokenVersion || 0,
+        }, process.env.JWT_ACCESS_SECRET, { expiresIn: "15m" });
+        const newRefresh = jwt.sign({
+            userId: user._id,
+            tokenVersion: user.tokenVersion || 0,
+        }, process.env.JWT_REFRESH_SECRET, { expiresIn: "7d" });
+
+        await Token.create({
+            user: user._id,
+            refreshToken: newRefresh,
+            expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        });
+        dbToken.replacedBy = newRefresh;
+        dbToken.graceUntil = new Date(Date.now() + 30 * 1000);
+        dbToken.successorAccessToken = accessToken;
+        await dbToken.save();
+
+        res.cookie("refreshToken", newRefresh, cookieOpts);
         const staffMeta = await resolveUserStaffMeta(user);
         res.status(200).json({
             accessToken,
@@ -653,7 +697,7 @@ const inviteStaff = async (req, res) => {
       });
     }
 
-    const { email, userName, storeRole, permissions } = req.body;
+    const { email, userName, storeRole, permissions } = req.body || {};
     if (!email || !userName) {
       return res.status(400).json({ message: "Email and userName are required" });
     }
@@ -796,7 +840,7 @@ const resendInvite = async (req, res) => {
 
 const acceptInvite = async (req, res) => {
   try {
-    const { email, token, password, confirmPassword, userName } = req.body;
+    const { email, token, password, confirmPassword, userName } = req.body || {};
 
     if (!email || !token || !password || !confirmPassword) {
       return res.status(400).json({ message: "Email, token, password, and confirmPassword are required" });
@@ -886,7 +930,7 @@ const updateStaffPermissions = async (req, res) => {
       return res.status(403).json({ message: "Only store owners can update staff permissions" });
     }
 
-    const { storeRole, permissions } = req.body;
+    const { storeRole, permissions } = req.body || {};
     const safeStoreRole = ALLOWED_STORE_ROLES.includes(storeRole) ? storeRole : null;
     if (!safeStoreRole) {
       return res.status(400).json({ message: "Invalid storeRole" });
@@ -991,7 +1035,7 @@ const getOwnerNavBadges = async (req, res) => {
 
 const requestLoginOtp = async (req, res) => {
     try {
-        const { email } = req.body;
+        const { email } = req.body || {};
         if (!email) return res.status(400).json({ message: "Email is required" });
 
         const user = await User.findOne({ email });
@@ -1016,7 +1060,7 @@ const requestLoginOtp = async (req, res) => {
               <div style="font-family: Arial, sans-serif; padding: 20px;">
                 <h2 style="color: #06b6d4;">Login without password</h2>
                 <p>Your one-time login code is:</p>
-                <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${otp}</h1>
+                <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${escapeHtml(otp)}</h1>
                 <p style="color:#666;">Expires in 10 minutes.</p>
               </div>
             `,
@@ -1036,7 +1080,7 @@ const requestLoginOtp = async (req, res) => {
 
 const verifyLoginOtp = async (req, res) => {
     try {
-        const { email, otp } = req.body;
+        const { email, otp } = req.body || {};
         if (!email || !otp) return res.status(400).json({ message: "Email and OTP are required" });
 
         const user = await User.findOne({ email }).select("+otp +otpExpire +otpPurpose");
@@ -1077,7 +1121,7 @@ const verifyLoginOtp = async (req, res) => {
 
 const requestPasswordReset = async (req, res) => {
     try {
-        const { email } = req.body;
+        const { email } = req.body || {};
         if (!email) return res.status(400).json({ message: "Email is required" });
 
         const user = await User.findOne({ email });
@@ -1095,7 +1139,7 @@ const requestPasswordReset = async (req, res) => {
                   <div style="font-family: Arial, sans-serif; padding: 20px;">
                     <h2 style="color: #06b6d4;">Password reset</h2>
                     <p>Use this code to set a new password:</p>
-                    <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${otp}</h1>
+                    <h1 style="font-size: 32px; letter-spacing: 5px; color: #8b5cf6;">${escapeHtml(otp)}</h1>
                     <p style="color:#666;">Expires in 10 minutes. If you did not request this, ignore this email.</p>
                   </div>
                 `,
@@ -1118,7 +1162,7 @@ const requestPasswordReset = async (req, res) => {
 
 const resetPasswordWithOtp = async (req, res) => {
     try {
-        const { email, otp, password, confirmPassword } = req.body;
+        const { email, otp, password, confirmPassword } = req.body || {};
         if (!email || !otp || !password || !confirmPassword) {
             return res.status(400).json({ message: "Email, OTP, password, and confirm password are required." });
         }

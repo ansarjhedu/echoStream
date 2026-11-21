@@ -21,7 +21,7 @@ function getGeminiClient() {
 
 const generateSmartReply = async (req, res) => {
     try {
-        const { text, type, customerName, rating } = req.body;
+        const { text, type, customerName, rating } = req.body || {};
         const storeName = req.store.storeName;
 
         if (!text) {
