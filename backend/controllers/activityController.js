@@ -1,5 +1,7 @@
 import ActivityLog from '../models/ActivityLog.js';
 import { processDueCampaigns } from '../utils/campaignDelivery.js';
+import { isCronAuthorized } from '../utils/cronAuth.js';
+import { purgeExpiredData } from '../services/purgeExpired.js';
 
 /** Staff-only activity feed (excludes owner / parent account). */
 export const listStoreActivity = async (req, res) => {
@@ -36,15 +38,7 @@ export const listStoreActivity = async (req, res) => {
 
 export const runCampaignCron = async (req, res) => {
   try {
-    const secret = (process.env.CRON_SECRET || '').trim();
-    const header = String(req.headers['authorization'] || '').replace(/^Bearer\s+/i, '');
-    const querySecret = String(req.query?.secret || '');
-    const isVercelCron = String(req.headers['x-vercel-cron'] || '') === '1';
-    const authed =
-      isVercelCron ||
-      (secret && (header === secret || querySecret === secret)) ||
-      (!secret && process.env.NODE_ENV !== 'production');
-    if (!authed) {
+    if (!isCronAuthorized(req)) {
       return res.status(401).json({ message: 'Unauthorized cron.' });
     }
     const results = await processDueCampaigns({ limit: 40 });
@@ -52,5 +46,18 @@ export const runCampaignCron = async (req, res) => {
   } catch (error) {
     console.error('runCampaignCron', error);
     return res.status(500).json({ message: 'Cron failed.' });
+  }
+};
+
+export const runPurgeCron = async (req, res) => {
+  try {
+    if (!isCronAuthorized(req)) {
+      return res.status(401).json({ message: 'Unauthorized cron.' });
+    }
+    const summary = await purgeExpiredData();
+    return res.status(200).json({ ok: true, ...summary });
+  } catch (error) {
+    console.error('runPurgeCron', error);
+    return res.status(500).json({ message: 'Purge failed.' });
   }
 };

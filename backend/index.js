@@ -16,7 +16,7 @@ import publicRouter from "./routes/publicRoutes.js";
 import storeRouter from "./routes/storeRoutes.js";
 import startCronJobs from "./services/cronjobs.js"; // Renamed for clarity!
 import { handleBillingWebhook } from "./controllers/billingController.js";
-import { runCampaignCron } from "./controllers/activityController.js";
+import { runCampaignCron, runPurgeCron } from "./controllers/activityController.js";
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -79,6 +79,8 @@ app.use("/api/store", storeRouter);
 
 app.post("/api/cron/campaigns", runCampaignCron);
 app.get("/api/cron/campaigns", runCampaignCron);
+app.post("/api/cron/purge", runPurgeCron);
+app.get("/api/cron/purge", runPurgeCron);
 
 app.get("/", (req, res) => {
     res.send("EchoStream API is live.");
@@ -89,19 +91,19 @@ app.get("/", (req, res) => {
 // ==========================================
 // We connect to the DB. Since Vercel keeps the function "warm" between requests,
 // connectDB() should be smart enough not to reconnect if it's already connected!
-connectDB().then(() => {
-    // Start background workers
-    startCronJobs();
+if (process.env.NODE_ENV !== 'test') {
+    connectDB().then(() => {
+        startCronJobs();
 
-    // Start local server ONLY if we are not on Vercel
-    if (process.env.NODE_ENV !== 'production') {
-        app.listen(port, '127.0.0.1', () => {
-            console.log(`Local API running on http://127.0.0.1:${port}`);
-        });
-    }
-}).catch(err => {
-    console.error("DB Connection Failed:", err);
-});
+        if (process.env.NODE_ENV !== 'production') {
+            app.listen(port, '127.0.0.1', () => {
+                console.log(`Local API running on http://127.0.0.1:${port}`);
+            });
+        }
+    }).catch(err => {
+        console.error("DB Connection Failed:", err);
+    });
+}
 
 // 🚨 MANDATORY FOR VERCEL: Export the fully configured app!
 export default app;
