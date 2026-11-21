@@ -2,7 +2,6 @@ import { createReviewWithDiscovery, recalculateProductStats } from "../services/
 import Review from "../models/Review.js";
 import Product from "../models/Product.js";
 import Store from "../models/Store.js";
-import crypto from "crypto";
 import { notifyUser } from "../services/notificationService.js";
 import { sendReviewThankYouEmail } from "../services/reviewMailService.js";
 import User from "../models/User.js";
@@ -10,6 +9,8 @@ import { getEntitlements } from "../utils/plans.js";
 import { recordWidgetImpression } from "../utils/widgetImpressions.js";
 import { logActivity } from "../utils/activityLog.js";
 import { personNameError } from "../utils/personName.js";
+import { buyerVerificationMatches } from "../utils/storeSecret.js";
+import { visibleReviewClause } from "../utils/visibleReviews.js";
 
 const createReview=async(req,res)=>{
 
@@ -28,23 +29,17 @@ const createReview=async(req,res)=>{
         //get image paths from multer (if any)
          const imagePaths = req.files ? req.files.map(file => file.path) : [];
 
-        // HMAC marks verified buyers; all submissions are auto-approved for the public widget.
+        // Verified buyers are signed with the store's server secret, not the publishable apiKey.
         let isVerifiedBuyer = false;
-        if (customerEmail && verificationHash && req.store?.apiKey) {
-            const expectedHash = crypto
-                .createHmac('sha256', req.store.apiKey)
-                .update(customerEmail)
-                .digest('hex');
-
-            const provided = Buffer.from(String(verificationHash));
-            const expected = Buffer.from(expectedHash);
-
-            if (
-                provided.length === expected.length &&
-                crypto.timingSafeEqual(provided, expected)
-            ) {
-                isVerifiedBuyer = true;
-            }
+        if (customerEmail && verificationHash) {
+            const secretDoc = await Store.findById(req.store._id).select('+verificationSecret');
+            const orderId = req.body?.orderId;
+            const expires = req.body?.expires;
+            isVerifiedBuyer = buyerVerificationMatches(
+                secretDoc?.verificationSecret,
+                { email: customerEmail, productHandle, orderId, expires },
+                verificationHash
+            );
         }
 
          // Prepare review data with image paths
@@ -153,14 +148,14 @@ const getPublicProductReviews = async (req, res) => {
         const skip = (page - 1) * limit;
         const minGoogle = req.store.googleReviews?.minRating || 1;
         // Hide Google imports below the store's rating filter; native reviews always pass.
-        const reviewFilter = {
+        const reviewFilter = visibleReviewClause({
             product: product._id,
             status: 'approved',
             $or: [
-                { source: { $ne: 'google' } },
+                { source: { $nin: ['google', 'google_preview'] } },
                 { source: 'google', rating: { $gte: minGoogle } },
             ],
-        };
+        });
 
         const [reviews, total, ratingCounts] = await Promise.all([
             Review.find(reviewFilter)
@@ -209,7 +204,7 @@ const getPublicProductReviews = async (req, res) => {
     const merchantReplyToReview = async (req, res) => {
         try {
             const { reviewId } = req.params;
-            const { reply } = req.body;
+            const { reply } = req.body || {};
             const storeId=req.store._id;
 
             if (!reply) {
@@ -461,9 +456,21 @@ ${body}
     }
 };
 
+/** Keep a client-supplied date only when it is in the past and not older than the store by 5 years. */
+function resolveImportCreatedAt(value, storeCreatedAt) {
+    const now = new Date();
+    const parsed = value instanceof Date ? value : value ? new Date(value) : null;
+    if (!parsed || Number.isNaN(parsed.getTime()) || parsed.getTime() > now.getTime()) return now;
+    const floor = new Date(storeCreatedAt || now);
+    floor.setFullYear(floor.getFullYear() - 5);
+    if (parsed.getTime() < floor.getTime()) return now;
+    return parsed;
+}
+
 /**
  * Import reviews from XML (EchoStream export) or JSON.
  * Reuses products by handle (including hidden) so history cannot be wiped by re-import.
+ * Imported rows are never trusted for verification, status, or deletion.
  */
 const importReviews = async (req, res) => {
     try {
@@ -509,7 +516,7 @@ const importReviews = async (req, res) => {
                 if (row.externalId) {
                     const existing = await Review.findOne({
                         store: storeId,
-                        source: 'native',
+                        source: { $in: ['import', 'native'] },
                         externalId: row.externalId,
                     }).setOptions({ includeDeleted: true });
                     if (existing) {
@@ -518,6 +525,7 @@ const importReviews = async (req, res) => {
                     }
                 }
 
+                const storeCreatedAt = req.store?.createdAt ? new Date(req.store.createdAt) : new Date();
                 const review = await createReviewWithDiscovery(storeId, {
                     productHandle: handle,
                     productTitle: row.productTitle || handle,
@@ -525,12 +533,12 @@ const importReviews = async (req, res) => {
                     customerEmail: row.customerEmail || undefined,
                     rating: row.rating,
                     comment: row.comment,
-                    isVerifiedBuyer: row.isVerifiedBuyer,
-                    isDeleted: row.isDeleted,
-                    status: row.status,
-                    source: 'native',
+                    isVerifiedBuyer: false,
+                    isDeleted: false,
+                    status: 'approved',
+                    source: 'import',
                     externalId: row.externalId || null,
-                    createdAt: row.createdAt && !Number.isNaN(row.createdAt.getTime()) ? row.createdAt : undefined,
+                    createdAt: resolveImportCreatedAt(row.createdAt, storeCreatedAt),
                 });
 
                 touchedProducts.add(String(review.product));

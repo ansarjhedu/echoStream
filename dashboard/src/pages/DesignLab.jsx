@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
-  Copy, Check, Code, LayoutTemplate, Palette, Type, Save,
+  Copy, Check, Code, LayoutTemplate, Palette, Type, Save, RefreshCw,
   ArrowLeft, Sparkles, SlidersHorizontal, Eye, Link2,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
@@ -12,8 +12,29 @@ import { WIDGET_CATALOG, CatalogLayoutPreview, previewThemeStyle } from '../util
 import { buildTrustPageUrl } from '../utils/planGates';
 
 const WIDGET_SCRIPT_SRC =
+  import.meta.env.VITE_WIDGET_URL ||
   import.meta.env.VITE_WIDGET_SCRIPT_URL ||
   'https://echo-stream-5nch.vercel.app/widget/echo-widget.js';
+
+const VERIFIED_BUYER_NODE = `import crypto from 'crypto';
+
+// Run this on your server. Never put the verification secret in the browser.
+const payload = [
+  email.trim().toLowerCase(),
+  productHandle,
+  orderId || '',
+  expires || '', // optional ISO time; omit or leave '' when unused
+].join('\\n');
+
+const verificationHash = crypto
+  .createHmac('sha256', process.env.ECHOSTREAM_VERIFICATION_SECRET)
+  .update(payload)
+  .digest('hex');`;
+
+const VERIFIED_BUYER_PHP = `<?php
+// Run this on your server. Never put the verification secret in the page source.
+$payload = strtolower(trim($email)) . "\\n" . $productHandle . "\\n" . ($orderId ?? '') . "\\n" . ($expires ?? '');
+$verificationHash = hash_hmac('sha256', $payload, getenv('ECHOSTREAM_VERIFICATION_SECRET'));`;
 
 const VALID_LAYOUTS = WIDGET_CATALOG.map((w) => w.id);
 
@@ -313,6 +334,10 @@ export default function DesignLab() {
   const [needsCatalog, setNeedsCatalog] = useState(false);
   const [snippetMode, setSnippetMode] = useState('html'); // html | react | next
   const [widgetStats, setWidgetStats] = useState(null);
+  const [secretCopied, setSecretCopied] = useState(false);
+  const [rotatingSecret, setRotatingSecret] = useState(false);
+  const isOwner = user?.role === 'owner';
+  const verificationSecret = isOwner ? activeStore?.verificationSecret || '' : '';
 
   const presence = isPresenceType(activeStore?.storeType);
 
@@ -395,6 +420,21 @@ export default function DesignLab() {
       toast.error('Failed to publish widget design.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const rotateSecret = async () => {
+    if (!isOwner || !activeStore?._id) return;
+    setRotatingSecret(true);
+    try {
+      const res = await api.post(`/store/${activeStore._id}/verification-secret/rotate`);
+      const next = res.data?.data?.verificationSecret;
+      if (next) setActiveStore({ ...activeStore, verificationSecret: next });
+      toast.success('Verification secret rotated. Update it on your server. The embed API key is unchanged.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not rotate the verification secret.');
+    } finally {
+      setRotatingSecret(false);
     }
   };
 
@@ -677,6 +717,48 @@ export default function DesignLab() {
                 />
               </div>
             </div>
+          </div>
+
+          <div className="bg-white/[0.02] border border-white/10 p-6 rounded-2xl">
+            <h3 className="text-white font-bold mb-2">Verified buyer signature</h3>
+            <p className="text-xs text-gray-400 leading-relaxed mb-4">
+              The publishable API key in the embed cannot mark a buyer as verified. Compute the hash on your server
+              with the store verification secret. The payload is the email, product handle, optional order id, and
+              optional expiry, joined by newlines.
+            </p>
+            {isOwner ? (
+              <div className="flex flex-col sm:flex-row gap-2 mb-4">
+                <code className="flex-1 min-w-0 truncate rounded-xl bg-black/40 border border-white/10 px-3 py-2 text-xs text-cyan-200">
+                  {verificationSecret || 'No secret yet. Rotate to generate one.'}
+                </code>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!verificationSecret) return;
+                    await navigator.clipboard.writeText(verificationSecret);
+                    setSecretCopied(true);
+                    setTimeout(() => setSecretCopied(false), 1500);
+                  }}
+                  className="min-h-10 px-3 rounded-xl border border-white/10 text-xs font-bold text-gray-200"
+                >
+                  {secretCopied ? 'Copied' : 'Copy secret'}
+                </button>
+                <button
+                  type="button"
+                  onClick={rotateSecret}
+                  disabled={rotatingSecret}
+                  className="min-h-10 px-3 rounded-xl bg-cyan-500/15 text-xs font-bold text-cyan-300 inline-flex items-center justify-center gap-1"
+                >
+                  <RefreshCw size={14} /> {rotatingSecret ? 'Rotating…' : 'Rotate'}
+                </button>
+              </div>
+            ) : (
+              <p className="text-xs text-amber-300 mb-4">Only the store owner can view or rotate this secret.</p>
+            )}
+            <p className="text-[11px] uppercase tracking-wider text-gray-500 mb-2">Node</p>
+            <pre className="mb-4 p-3 rounded-xl bg-black/40 text-[11px] text-purple-200 overflow-x-auto">{VERIFIED_BUYER_NODE}</pre>
+            <p className="text-[11px] uppercase tracking-wider text-gray-500 mb-2">PHP</p>
+            <pre className="p-3 rounded-xl bg-black/40 text-[11px] text-purple-200 overflow-x-auto">{VERIFIED_BUYER_PHP}</pre>
           </div>
 
           <div className="bg-[#050810] border border-white/10 rounded-2xl overflow-hidden shadow-2xl shrink-0">

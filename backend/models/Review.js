@@ -52,7 +52,7 @@ const reviewSchema=new schema({
     },
     source: {
         type: String,
-        enum: ['native', 'google'],
+        enum: ['native', 'google', 'google_preview', 'import'],
         default: 'native',
     },
     externalId: {

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose'
 import { Schema } from 'mongoose'
 import crypto from 'crypto'
+import { generateVerificationSecret } from '../utils/storeSecret.js'
 import { makePublicSlug } from '../utils/activityLog.js'
 
 const storeSchema=new Schema({
@@ -72,6 +73,16 @@ const storeSchema=new Schema({
     apiKey:{
         type:String,    
     },
+    /** Server-only HMAC key for verified buyers and review-request webhooks. Never publish. */
+    verificationSecret: {
+        type: String,
+        select: false,
+    },
+    /** Set when a platform admin suspends the store. Owners cannot clear this. */
+    suspendedByPlatform: {
+        type: Boolean,
+        default: false,
+    },
     status:{
         type:String,
         enum:["suspended","live","disabled","disputed","deleted"],
@@ -99,6 +110,9 @@ const storeSchema=new Schema({
 storeSchema.pre('save', async function () {
   if (this.isNew && !this.apiKey) {
     this.apiKey = crypto.randomBytes(16).toString('hex');
+  }
+  if (this.isNew && !this.verificationSecret) {
+    this.verificationSecret = generateVerificationSecret();
   }
   if (this.isNew && !this.publicSlug) {
     this.publicSlug = makePublicSlug(this.storeName);

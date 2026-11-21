@@ -7,6 +7,8 @@ import { fetchPageMeta } from '../utils/pageMeta.js';
 import { isWithinLimit, getEntitlements } from '../utils/plans.js';
 import { logActivity, makePublicSlug, frontendBaseUrl } from '../utils/activityLog.js';
 import { ensureStorePublicSlug } from './trustController.js';
+import { generateVerificationSecret, omitVerificationSecret } from '../utils/storeSecret.js';
+import { visibleReviewClause } from '../utils/visibleReviews.js';
 
 const createStore=async(req,res)=>{
     try {
@@ -14,7 +16,7 @@ const createStore=async(req,res)=>{
             return res.status(403).json({ message: "Only the Store Owner can modify store operational status or create stores." });
         }
 
-        const {storeName, storeType, websiteUrl, siteMeta}=req.body;
+        const {storeName, storeType, websiteUrl, siteMeta}=req.body || {};
         if(!storeName || !storeType){
             return res
             .status(400)
@@ -78,15 +80,18 @@ const myStores=async(req,res)=>{
             return res.status(200).json({ data: [], message: "No stores available for this account" });
         }
 
-       const stores=await Store.find({
+       const query = Store.find({
         owner: ownerId,
         isDeleted: false,
         }).sort({createdAt:-1});
+       if (req.user.role === 'owner') query.select('+verificationSecret');
+       const stores = await query;
      if(!stores || stores.length === 0){
             return res.status(200).json({ data:[], message: "You have not registered any store yet" });
        }
+       const data = req.user.role === 'owner' ? stores : stores.map((store) => omitVerificationSecret(store));
        return res.status(200).json({
-        data: stores,
+        data,
         message:"Your stores have been listed successfully"
        });
 
@@ -105,8 +110,15 @@ const getStoreById=async(req,res)=>{
 
         await ensureStorePublicSlug(store);
 
+        let data = store;
+        if (req.user.role === 'owner') {
+            data = await Store.findById(store._id).select('+verificationSecret');
+        } else {
+            data = omitVerificationSecret(store);
+        }
+
         return res.status(200).json({
-            data:store,
+            data,
             message:"Store details fetched successfully"
         })
     } catch (error) {
@@ -123,16 +135,22 @@ const updateStoreStatus=async(req,res)=>{
         }
 
         const store=req.store; // This is set by authStore middleware
-        const {status,isDeleted}=req.body;
-        //update store status to either live or disabled, user can only update status of their own store
-        if(!["live","disabled","disputed", "deleted"].includes(status) ){
-            return res.status(400).json("Invalid status value or Store has been suspended by Admin, you can not update the status of this store")
+        const {status,isDeleted}=req.body || {};
+        if (store.status === 'suspended' || store.suspendedByPlatform) {
+            return res.status(403).json({
+                message: 'This store was suspended by the platform. Contact support.',
+            });
+        }
+        // Owners may move between live and disabled, or soft-delete their own store.
+        if(!["live","disabled","deleted"].includes(status) ){
+            return res.status(400).json({ message: "Invalid status value. Owners can set live, disabled, or deleted." })
         }
         //update status of the store and isActive field accordingly
-        store.status=status==="live"?"live":status==="disabled"?"disabled":status==="disputed"?"disputed":"deleted";
-        store.isActive=status==="live" && !isDeleted ?true:false; 
-        store.isDeleted=isDeleted;
-        store.deletedAt=isDeleted?Date.now():null;
+        const deleting = status === 'deleted' || isDeleted === true;
+        store.status = status === 'live' && !deleting ? 'live' : status === 'disabled' && !deleting ? 'disabled' : 'deleted';
+        store.isActive = store.status === 'live';
+        store.isDeleted = deleting;
+        store.deletedAt = deleting ? new Date() : null;
 
         await store.save();
         
@@ -405,11 +423,13 @@ const getStoreAnalytics = async (req, res) => {
     try {
         const storeId = req.store._id;
 
-        const [totalProducts, totalReviews, approvedReviews, pendingReviews, store] = await Promise.all([
+        const visible = visibleReviewClause({ store: storeId });
+        const [totalProducts, totalReviews, approvedReviews, pendingReviews, hiddenReviews, store] = await Promise.all([
             Product.countDocuments({ store: storeId, isDeleted: false }),
-            Review.countDocuments({ store: storeId, isDeleted: false }),
-            Review.countDocuments({ store: storeId, status: "approved", isDeleted: false }),
-            Review.countDocuments({ store: storeId, status: "pending", isDeleted: false }),
+            Review.countDocuments(visible),
+            Review.countDocuments({ ...visible, status: "approved" }),
+            Review.countDocuments({ ...visible, status: "pending" }),
+            Review.countDocuments({ store: storeId, isDeleted: true }),
             Store.findById(storeId).select('widgetStats widgetMeta widgetConfig.layout publicSlug'),
         ]);
 
@@ -419,6 +439,7 @@ const getStoreAnalytics = async (req, res) => {
                 totalReviews,
                 approvedReviews,
                 pendingReviews,
+                hiddenReviews,
                 widgetStats: store?.widgetStats || { impressions: 0, byLayout: {}, lastImpressedAt: null },
                 widgetMeta: store?.widgetMeta || null,
                 publishedLayout: store?.widgetMeta?.publishedLayout || store?.widgetConfig?.layout || null,
@@ -551,4 +572,25 @@ const previewStoreUrl = async (req, res) => {
     }
 };
 
-export { createStore, myStores, getStoreById, updateStoreStatus, updateStoreDetails, hideProduct, unhideProduct, deleteStore, getStoreAnalytics, getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl };
+const rotateVerificationSecret = async (req, res) => {
+    try {
+        if (req.user.role !== 'owner') {
+            return res.status(403).json({ message: 'Only the store owner can rotate the verification secret.' });
+        }
+        const store = await Store.findById(req.store._id).select('+verificationSecret');
+        if (!store || store.isDeleted) {
+            return res.status(404).json({ message: 'Store not found.' });
+        }
+        store.verificationSecret = generateVerificationSecret();
+        await store.save();
+        return res.status(200).json({
+            data: { verificationSecret: store.verificationSecret },
+            message: 'Verification secret rotated. Update the secret on your server. The publishable API key is unchanged.',
+        });
+    } catch (error) {
+        console.error('rotateVerificationSecret', error);
+        return res.status(500).json({ message: 'Failed to rotate verification secret.' });
+    }
+};
+
+export { createStore, myStores, getStoreById, updateStoreStatus, updateStoreDetails, hideProduct, unhideProduct, deleteStore, getStoreAnalytics, getWidgetStats, updateWidgetConfig, getPresenceOverview, previewStoreUrl, rotateVerificationSecret };
