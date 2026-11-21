@@ -85,26 +85,50 @@ export function computeTrialEndsAt(from = new Date()) {
 }
 
 /**
- * Effective entitlements — always match the user's billed plan (Free by default for new owners).
+ * Displayed plan and status. A paid plan with a live period or a saved card
+ * is not shown as free. A paid plan with no live subscription is shown as free.
+ */
+export function deriveBillingView(userLike = {}) {
+  const storedPlan = resolvePlanId(userLike.plan);
+  let status = String(userLike.subscriptionStatus || 'none').toLowerCase();
+  if (status === 'free') status = 'none';
+  const periodEnd = userLike.currentPeriodEnd ? new Date(userLike.currentPeriodEnd) : null;
+  const periodLive = periodEnd && !Number.isNaN(periodEnd.getTime()) && periodEnd.getTime() > Date.now();
+  const hasProvider = Boolean(
+    userLike.lemonSqueezySubscriptionId || userLike.stripeSubscriptionId || userLike.paymentMethodLast4
+  );
+
+  if (storedPlan !== 'free' && (status === 'none' || status === '') && (periodLive || hasProvider)) {
+    status = 'active';
+  }
+
+  const liveStatus = status === 'active' || status === 'past_due' || status === 'trialing';
+  let planId = storedPlan;
+  if (!liveStatus && !periodLive && !userLike.cancelAtPeriodEnd) {
+    planId = 'free';
+  } else if (liveStatus && storedPlan === 'free') {
+    planId = 'growth';
+  }
+  return { planId, subscriptionStatus: status };
+}
+
+/**
+ * Effective entitlements — derived from the stored plan and Lemon subscription fields.
  */
 export function getEffectivePlanId(userLike = {}) {
-  const status = String(userLike.subscriptionStatus || '').toLowerCase();
-  if (status === 'active' || status === 'past_due') {
-    return resolvePlanId(userLike.plan);
-  }
-  return resolvePlanId(userLike.plan);
+  return deriveBillingView(userLike).planId;
 }
 
 export function getEntitlements(userLike = {}) {
-  const planId = getEffectivePlanId(userLike);
-  const catalog = getPlanLimits(planId);
+  const view = deriveBillingView(userLike);
+  const catalog = getPlanLimits(view.planId);
 
   return {
-    planId,
+    planId: view.planId,
     catalog,
-    onTrial: false,
-    trialEndsAt: null,
-    subscriptionStatus: userLike.subscriptionStatus || 'none',
+    onTrial: view.subscriptionStatus === 'trialing',
+    trialEndsAt: userLike.trialEndsAt || null,
+    subscriptionStatus: view.subscriptionStatus,
     currentPeriodEnd: userLike.currentPeriodEnd || null,
     cancelAtPeriodEnd: Boolean(userLike.cancelAtPeriodEnd),
     features: catalog.features,

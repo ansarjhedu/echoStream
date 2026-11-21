@@ -9,6 +9,7 @@ import {
   invitePlatformStaff, getPlatformStaff, resendPlatformInvite,
   updatePlatformStaffPermissions, revokePlatformStaff, getAdminNavBadges
 } from '../controllers/adminTeamController.js';
+import { resyncOwnerBilling } from '../controllers/billingController.js';
 
 const adminRouter = Router();
 
@@ -20,6 +21,7 @@ adminRouter.get('/user/list', authAdmin, checkPlatformPermission('users_read'), 
 adminRouter.get('/subscriptions/list', authAdmin, checkPlatformPermission(['users_read', 'analytics_platform']), listSubscriptions);
 adminRouter.patch('/user/:id', authAdmin, requireMasterAdmin, deleteUser);
 adminRouter.patch('/user/:id/restore', authAdmin, requireMasterAdmin, restoreUser);
+adminRouter.post('/user/:id/billing/resync', authAdmin, requireMasterAdmin, resyncOwnerBilling);
 
 // Stores — list/read for stores_read; suspend/restore Master only
 adminRouter.get('/store/list', authAdmin, checkPlatformPermission(['stores_read', 'moderation']), listStores);

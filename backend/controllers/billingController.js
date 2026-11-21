@@ -70,6 +70,12 @@ export async function applyLemonSubscriptionToUser(owner, subscriptionData, meta
   owner.stripeSubscriptionId = owner.lemonSqueezySubscriptionId;
 
   owner.subscriptionStatus = mapLemonStatus(attrs.status);
+  if (owner.plan !== 'free' && owner.subscriptionStatus === 'none' && (attrs.renews_at || attrs.status === 'active')) {
+    owner.subscriptionStatus = 'active';
+  }
+  if ((owner.subscriptionStatus === 'active' || owner.subscriptionStatus === 'past_due' || owner.subscriptionStatus === 'trialing') && owner.plan === 'free') {
+    owner.plan = 'growth';
+  }
   owner.cancelAtPeriodEnd = Boolean(attrs.cancelled);
   if (attrs.trial_ends_at) owner.trialEndsAt = new Date(attrs.trial_ends_at);
   if (attrs.renews_at) owner.currentPeriodEnd = new Date(attrs.renews_at);
@@ -332,7 +338,7 @@ export const handleBillingWebhook = async (req, res) => {
     const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body || '');
     const signature = req.headers['x-signature'];
     if (!verifyLemonWebhookSignature(raw, signature)) {
-      return res.status(400).send('Invalid Lemon Squeezy signature');
+      return res.status(401).send('Invalid Lemon Squeezy signature');
     }
 
     const event = JSON.parse(raw.toString('utf8'));
@@ -406,6 +412,37 @@ export const handleBillingWebhook = async (req, res) => {
 
 /** @deprecated alias kept for older imports */
 export const handleStripeWebhook = handleBillingWebhook;
+
+export const resyncOwnerBilling = async (req, res) => {
+  try {
+    const owner = await User.findById(req.params.id);
+    if (!owner || owner.role !== 'owner') {
+      return res.status(404).json({ message: 'Owner not found.' });
+    }
+    const subId = owner.lemonSqueezySubscriptionId || owner.stripeSubscriptionId;
+    if (!subId) {
+      return res.status(400).json({ message: 'This owner has no Lemon Squeezy subscription id.' });
+    }
+    if (!isLemonConfigured()) {
+      return res.status(503).json({ message: 'Lemon Squeezy is not configured on the server.' });
+    }
+    const json = await getLemonSubscription(subId);
+    const data = json?.data || json;
+    await applyLemonSubscriptionToUser(owner, data);
+    const fresh = await User.findById(owner._id).select('plan subscriptionStatus currentPeriodEnd');
+    return res.status(200).json({
+      data: {
+        plan: fresh.plan,
+        subscriptionStatus: fresh.subscriptionStatus,
+        currentPeriodEnd: fresh.currentPeriodEnd,
+      },
+      message: 'Subscription resynced from Lemon Squeezy.',
+    });
+  } catch (error) {
+    console.error('resyncOwnerBilling', error);
+    return res.status(error.status || 500).json({ message: error.message || 'Resync failed.' });
+  }
+};
 
 export async function resolveOwnerEntitlements(reqUser) {
   const ownerId = reqUser.role === 'staff' ? reqUser.parentAccount : reqUser._id;
