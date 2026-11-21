@@ -60,13 +60,20 @@ async function resolveRecipients(storeId, body = {}) {
     ]);
     recipients = rows.map((r) => r.email).filter(Boolean);
   } else if (Array.isArray(emails)) {
-    recipients = [
+    const requested = [
       ...new Set(
         emails
           .map((e) => String(e || '').trim().toLowerCase())
           .filter((e) => e.includes('@'))
       ),
-    ].slice(0, 100);
+    ];
+    const match = buildAudienceMatch(storeId, { productId, emailSearch, minRating });
+    const rows = await Review.aggregate([
+      { $match: match },
+      { $group: { _id: { $toLower: '$customerEmail' } } },
+    ]);
+    const allowed = new Set(rows.map((r) => String(r._id || '').toLowerCase()).filter(Boolean));
+    recipients = requested.filter((email) => allowed.has(email)).slice(0, 100);
   }
   return recipients;
 }
