@@ -316,7 +316,7 @@ export default function Billing() {
                   )}
                 </div>
                 <p className="text-2xl font-extrabold text-white mb-2">
-                  {p.priceMonthly === 0 ? '₹0' : `$${p.priceMonthly}`}
+                  {p.priceMonthly === 0 ? '$0' : `$${p.priceMonthly}`}
                   <span className="text-sm text-gray-500 font-medium"> / mo</span>
                 </p>
                 <p className="text-xs text-gray-500 mb-4">{p.blurb}</p>

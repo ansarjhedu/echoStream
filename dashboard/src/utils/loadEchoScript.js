@@ -1,7 +1,9 @@
 /** Shared loader for the EchoStream embed script (SPA-safe, Strict Mode resilient). */
 
 export const DEFAULT_WIDGET_SCRIPT_SRC =
-  import.meta.env.VITE_WIDGET_SCRIPT_URL || '/widget/echo-widget.js';
+  import.meta.env.VITE_WIDGET_URL ||
+  import.meta.env.VITE_WIDGET_SCRIPT_URL ||
+  '/widget/echo-widget.js';
 
 const SCRIPT_ID = 'echo-stream-widget';
 

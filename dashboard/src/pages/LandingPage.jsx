@@ -52,7 +52,7 @@ const FEATURES = [
   {
     id: 'google',
     title: 'Google reviews in the same widget',
-    body: 'Connect a Google Business Profile, bring the reviews in, filter by star rating, and publish them through the same catalog and Design Lab path.',
+    body: 'Import Google reviews by Place ID, filter by star rating, and publish them through the same catalog and Design Lab path.',
     src: '/marketing/owner-google.png',
     alt: 'Full Google Reviews screen for connecting a business profile and importing reviews',
   },

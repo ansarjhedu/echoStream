@@ -46,7 +46,7 @@ const SERVICES = [
   'Multi-tenant stores for commerce, portfolios, and blogs',
   'Embeddable review widget with six layouts and a Design Lab',
   'Product review moderation that hides without deleting history',
-  'Google Business review import into the same widget',
+  'Import Google reviews by Place ID into the same widget',
   'Review-request email campaigns',
   'Team seats with store and platform permissions',
   'Subscriptions on Free, Growth, and Pro',
