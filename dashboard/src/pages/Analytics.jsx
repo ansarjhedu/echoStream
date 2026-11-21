@@ -15,6 +15,7 @@ export default function Analytics() {
   const [campaignSummary, setCampaignSummary] = useState(null);
   const [widgetStats, setWidgetStats] = useState(null);
   const [activity, setActivity] = useState([]);
+  const [hiddenReviews, setHiddenReviews] = useState(0);
   const [loading, setLoading] = useState(true);
   const location = useLocation();
 
@@ -31,6 +32,7 @@ export default function Analytics() {
         api.get(`/store/${activeStore._id}/products`),
         api.get(`/store/${activeStore._id}/reviews`),
         api.get(`/store/${activeStore._id}/widget-stats`).catch(() => null),
+        api.get(`/store/${activeStore._id}/analytics`).catch(() => null),
         api.get(`/store/${activeStore._id}/activity`).catch(() => null),
       ];
       if (activeStore.storeType === 'ecommerce') {
@@ -40,8 +42,9 @@ export default function Analytics() {
       setProducts(results[0].data.data || []);
       setReviews(results[1].data || []);
       setWidgetStats(results[2]?.data?.data || null);
-      setActivity(results[3]?.data?.data || []);
-      setCampaignSummary(results[4]?.data?.summary || null);
+      setActivity(results[4]?.data?.data || []);
+      setCampaignSummary(results[5]?.data?.summary || null);
+      setHiddenReviews(Number(results[3]?.data?.data?.hiddenReviews) || 0);
     } catch (error) {
       toast.error('Analytics fetch failed');
     } finally {
@@ -82,6 +85,7 @@ export default function Analytics() {
                 campaignSummary={campaignSummary}
                 widgetStats={widgetStats}
                 activity={activity}
+                hiddenReviews={hiddenReviews}
               />
             )}
           </div>

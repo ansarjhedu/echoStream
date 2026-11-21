@@ -55,12 +55,11 @@ function buildTrend(reviews, days) {
   });
 }
 
-export default function StoreOverview({ products, reviews, campaignSummary, widgetStats, activity = [] }) {
+export default function StoreOverview({ products, reviews, campaignSummary, widgetStats, activity = [], hiddenReviews = 0 }) {
   const [chartTimeframe, setChartTimeframe] = useState('7d');
 
   const stats = useMemo(() => {
     const approved = reviews.filter((r) => r.status === 'approved');
-    const hidden = reviews.filter((r) => r.isDeleted);
     const verified = reviews.filter((r) => r.isVerifiedBuyer);
     const guest = reviews.filter((r) => !r.isVerifiedBuyer);
 
@@ -73,14 +72,14 @@ export default function StoreOverview({ products, reviews, campaignSummary, widg
       totalProducts: products.length,
       totalReviews: reviews.length,
       approvedReviews: approved.length,
-      hiddenReviews: hidden.length,
+      hiddenReviews: Number(hiddenReviews) || 0,
       avgRating,
       approvalRate: reviews.length > 0 ? Math.round((approved.length / reviews.length) * 100) : 0,
       verifiedCount: verified.length,
       guestCount: guest.length,
       verifiedRate: reviews.length > 0 ? Math.round((verified.length / reviews.length) * 100) : 0,
     };
-  }, [products, reviews]);
+  }, [products, reviews, hiddenReviews]);
 
   const ratingDist = useMemo(() => {
     const buckets = [1, 2, 3, 4, 5].map((n) => ({
