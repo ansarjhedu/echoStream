@@ -16,6 +16,7 @@ import Campaign from "../models/Campaign.js";
 import { personNameError } from "../utils/personName.js";
 import { passwordError } from "../utils/passwordRule.js";
 import { escapeHtml } from "../utils/escapeHtml.js";
+import { openGraceToken, sealGraceToken } from "../utils/graceToken.js";
 
 const googleClient = () => {
   const clientId = (process.env.GOOGLE_CLIENT_ID || '').trim().replace(/^['"]|['"]$/g, '');
@@ -399,11 +400,13 @@ const logoutUser = async (req, res) => {
         };
 
         // Reuse within the grace window returns the same new pair (aborted navigation).
-        if (dbToken.replacedBy && dbToken.graceUntil && dbToken.graceUntil.getTime() > Date.now() && dbToken.successorAccessToken) {
-            res.cookie("refreshToken", dbToken.replacedBy, cookieOpts);
+        const successorRefresh = openGraceToken(dbToken.replacedBy);
+        const successorAccess = openGraceToken(dbToken.successorAccessToken);
+        if (successorRefresh && dbToken.graceUntil && dbToken.graceUntil.getTime() > Date.now() && successorAccess) {
+            res.cookie("refreshToken", successorRefresh, cookieOpts);
             const staffMeta = await resolveUserStaffMeta(user);
             return res.status(200).json({
-                accessToken: dbToken.successorAccessToken,
+                accessToken: successorAccess,
                 user: buildUserPayload(user, null, staffMeta),
             });
         }
@@ -427,9 +430,9 @@ const logoutUser = async (req, res) => {
             refreshToken: newRefresh,
             expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         });
-        dbToken.replacedBy = newRefresh;
+        dbToken.replacedBy = sealGraceToken(newRefresh);
         dbToken.graceUntil = new Date(Date.now() + 30 * 1000);
-        dbToken.successorAccessToken = accessToken;
+        dbToken.successorAccessToken = sealGraceToken(accessToken);
         await dbToken.save();
 
         res.cookie("refreshToken", newRefresh, cookieOpts);

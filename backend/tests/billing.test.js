@@ -67,4 +67,24 @@ describe('Lemon Squeezy billing', () => {
     expect(row.displayedPlan).toBe('growth');
     expect(row.displayedStatus).toBe('active');
   });
+
+  it('lists a paid owner under Active when the stored status is still none', async () => {
+    const owner = await makeUser({
+      plan: 'growth',
+      subscriptionStatus: 'none',
+      currentPeriodEnd: new Date('2027-01-01T00:00:00.000Z'),
+      paymentMethodLast4: '4242',
+      userName: 'Stacy',
+    });
+    const admin = await makeUser({ role: 'admin', userName: 'Billing Admin' });
+    const listed = await request(app)
+      .get('/api/admin/subscriptions/list?status=active')
+      .set(auth(admin));
+    expect(listed.status).toBe(200);
+    const row = listed.body.data.find((o) => String(o._id) === String(owner._id));
+    expect(row.displayedStatus).toBe('active');
+    expect(row.displayedPlan).toBe('growth');
+    expect(row.planLabel).toBe('Growth');
+    expect(row.renewingMonthly).toBe(true);
+  });
 });

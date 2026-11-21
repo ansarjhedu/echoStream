@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { app, cookieHeader, makeUser, request } from './helpers.js';
+import Token from '../models/Token.js';
 
 describe('sessions', () => {
   it('returns the same token pair when a refresh cookie is reused inside 30 seconds', async () => {
@@ -13,6 +14,11 @@ describe('sessions', () => {
 
     const first = await request(app).post('/api/users/refresh').set('Cookie', oldCookie);
     expect(first.status).toBe(200);
+    const oldRefresh = oldCookie.split(';').map((part) => part.trim()).find((part) => part.startsWith('refreshToken=')).slice('refreshToken='.length);
+    const stored = await Token.findOne({ refreshToken: oldRefresh });
+    expect(stored.successorAccessToken.startsWith('v1.')).toBe(true);
+    expect(stored.successorAccessToken).not.toContain(first.body.accessToken);
+    expect(stored.replacedBy.startsWith('v1.')).toBe(true);
     const second = await request(app).post('/api/users/refresh').set('Cookie', oldCookie);
     expect(second.status).toBe(200);
     expect(second.body.accessToken).toBe(first.body.accessToken);

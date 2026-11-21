@@ -30,18 +30,25 @@ function fmtDate(d) {
   }
 }
 
+function planName(owner) {
+  const id = String(owner.displayedPlan || 'free').toLowerCase();
+  if (id === 'pro') return 'Pro';
+  if (id === 'growth') return 'Growth';
+  return 'Free';
+}
+
 function statusBadge(owner) {
-  owner = { ...owner, subscriptionStatus: owner.displayedStatus || owner.subscriptionStatus };
+  const status = String(owner.displayedStatus || 'none').toLowerCase();
   if (owner.cancelAtPeriodEnd) {
     return { label: 'Canceling', className: 'text-amber-300 border-amber-400/30 bg-amber-500/10' };
   }
-  if (owner.subscriptionStatus === 'active') {
+  if (status === 'active' || status === 'trialing') {
     return { label: 'Active', className: 'text-emerald-300 border-emerald-400/30 bg-emerald-500/10' };
   }
-  if (owner.subscriptionStatus === 'past_due') {
+  if (status === 'past_due') {
     return { label: 'Past due', className: 'text-red-300 border-red-400/30 bg-red-500/10' };
   }
-  if (owner.subscriptionStatus === 'canceled') {
+  if (status === 'canceled') {
     return { label: 'Canceled', className: 'text-gray-400 border-white/20 bg-white/5' };
   }
   return { label: 'Free', className: 'text-gray-400 border-white/20 bg-white/5' };
@@ -169,7 +176,7 @@ export default function AdminSubscriptions() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-white truncate">{o.userName || 'Owner'}</p>
-                      <p className="text-sm capitalize text-gray-300 mt-1">{o.planLabel || o.plan || 'Free'}</p>
+                      <p className="text-sm text-gray-300 mt-1">{planName(o)}</p>
                       <p className="text-xs text-gray-500 mt-1">Renews / ends {fmtDate(o.currentPeriodEnd)}</p>
                     </div>
                     <span className={`shrink-0 inline-flex text-[10px] uppercase tracking-wider font-bold px-2 py-1 rounded-full border ${badge.className}`}>
@@ -216,7 +223,7 @@ export default function AdminSubscriptions() {
                         <p className="font-semibold text-white">{o.userName || 'Owner'}</p>
                         <p className="text-xs text-gray-500 truncate max-w-[220px]">{o.email}</p>
                       </td>
-                      <td className="px-4 py-3 capitalize text-gray-200">{o.planLabel || o.plan || 'Free'}</td>
+                      <td className="px-4 py-3 text-gray-200">{planName(o)}</td>
                       <td className="px-4 py-3">
                         <span
                           className={`inline-flex text-[10px] uppercase tracking-wider font-bold px-2 py-1 rounded-full border ${badge.className}`}

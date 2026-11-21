@@ -5,7 +5,7 @@ import Product from "../models/Product.js";
 import Support from "../models/Support.js";
 import mongoose from "mongoose";
 import { notifyUser } from "../services/notificationService.js";
-import { deriveBillingView, resolvePlanId } from "../utils/plans.js";
+import { deriveBillingView } from "../utils/plans.js";
 import { omitVerificationSecret } from "../utils/storeSecret.js";
 
 const listUsers=async(req,res)=>{
@@ -398,66 +398,46 @@ const listSubscriptions = async (req, res) => {
         const planFilter = String(req.query.plan || 'all').toLowerCase();
         const statusFilter = String(req.query.status || 'all').toLowerCase();
 
-        const query = { role: 'owner', isDeleted: { $ne: true } };
-
-        if (planFilter !== 'all') {
-            query.plan = planFilter;
-        }
-
-        if (statusFilter === 'renewing') {
-            query.subscriptionStatus = 'active';
-            query.cancelAtPeriodEnd = { $ne: true };
-        } else if (statusFilter === 'canceled') {
-            query.$or = [
-                { subscriptionStatus: 'canceled' },
-                { cancelAtPeriodEnd: true },
-            ];
-        } else if (statusFilter === 'past_due') {
-            query.subscriptionStatus = 'past_due';
-        } else if (statusFilter === 'free') {
-            query.plan = 'free';
-            query.subscriptionStatus = { $in: ['none', null] };
-        } else if (statusFilter === 'active') {
-            query.subscriptionStatus = 'active';
-        }
-
-        const owners = await User.find(query)
+        const owners = await User.find({ role: 'owner', isDeleted: { $ne: true } })
             .select(
-                'userName email plan subscriptionStatus cancelAtPeriodEnd currentPeriodEnd trialEndsAt paymentMethodBrand paymentMethodLast4 paymentMethodExpMonth paymentMethodExpYear lemonSqueezySubscriptionId createdAt isActive'
+                'userName email plan subscriptionStatus cancelAtPeriodEnd currentPeriodEnd trialEndsAt paymentMethodBrand paymentMethodLast4 paymentMethodExpMonth paymentMethodExpYear lemonSqueezySubscriptionId stripeSubscriptionId createdAt isActive'
             )
-            .sort({ subscriptionStatus: 1, currentPeriodEnd: -1, createdAt: -1 })
+            .sort({ currentPeriodEnd: -1, createdAt: -1 })
             .lean();
 
+        const rows = owners.map((o) => {
+            const view = deriveBillingView(o);
+            const displayedPlan = view.planId;
+            const displayedStatus = view.subscriptionStatus;
+            return {
+                ...o,
+                displayedPlan,
+                displayedStatus,
+                planLabel: displayedPlan === 'pro' ? 'Pro' : displayedPlan === 'growth' ? 'Growth' : 'Free',
+                renewingMonthly: displayedStatus === 'active' && !o.cancelAtPeriodEnd,
+            };
+        }).filter((row) => {
+            if (planFilter !== 'all' && row.displayedPlan !== planFilter) return false;
+            const status = row.displayedStatus;
+            if (statusFilter === 'renewing') return status === 'active' && !row.cancelAtPeriodEnd;
+            if (statusFilter === 'canceled') return status === 'canceled' || row.cancelAtPeriodEnd;
+            if (statusFilter === 'past_due') return status === 'past_due';
+            if (statusFilter === 'free') return row.displayedPlan === 'free';
+            if (statusFilter === 'active') return status === 'active' || status === 'trialing';
+            return true;
+        });
+
         const summary = {
-            total: owners.length,
-            free: owners.filter((o) => resolvePlanId(o.plan) === 'free').length,
-            growth: owners.filter((o) => resolvePlanId(o.plan) === 'growth').length,
-            pro: owners.filter((o) => resolvePlanId(o.plan) === 'pro').length,
-            activelyRenewing: owners.filter(
-                (o) => o.subscriptionStatus === 'active' && !o.cancelAtPeriodEnd
-            ).length,
-            canceled: owners.filter(
-                (o) => o.subscriptionStatus === 'canceled' || o.cancelAtPeriodEnd
-            ).length,
+            total: rows.length,
+            free: rows.filter((o) => o.displayedPlan === 'free').length,
+            growth: rows.filter((o) => o.displayedPlan === 'growth').length,
+            pro: rows.filter((o) => o.displayedPlan === 'pro').length,
+            activelyRenewing: rows.filter((o) => o.renewingMonthly).length,
+            canceled: rows.filter((o) => o.displayedStatus === 'canceled' || o.cancelAtPeriodEnd).length,
         };
 
         return res.status(200).json({
-            data: owners.map((o) => {
-                const view = deriveBillingView(o);
-                return {
-                ...o,
-                displayedPlan: view.planId,
-                displayedStatus: view.subscriptionStatus,
-                planLabel:
-                    resolvePlanId(o.plan) === 'pro'
-                        ? 'Pro'
-                        : resolvePlanId(o.plan) === 'growth'
-                          ? 'Growth'
-                          : 'Free',
-                renewingMonthly:
-                    o.subscriptionStatus === 'active' && !o.cancelAtPeriodEnd,
-                };
-            }),
+            data: rows,
             summary,
             message: 'Subscriptions listed successfully',
         });
