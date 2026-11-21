@@ -77,7 +77,7 @@ export default function AdminOverview() {
 
   const StoreTypeData = useMemo(() => {
     const counts = { ecommerce: 0, blog: 0, portfolio: 0, other: 0 };
-    stores.forEach(s => { 
+    stores.filter((s) => !s.isDeleted).forEach(s => { 
       const type = s.storeType?.toLowerCase() || 'other';
       if (counts[type] !== undefined) counts[type]++; else counts.other++;
     });

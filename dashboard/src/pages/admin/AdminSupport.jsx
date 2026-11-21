@@ -18,7 +18,7 @@ const emptySummary = { total: 0, open: 0, in_progress: 0, resolved: 0 };
 export default function AdminSupport() {
   const [tickets, setTickets] = useState([]);
   const [summary, setSummary] = useState(emptySummary);
-  const [filter, setFilter] = useState('open');
+  const [filter, setFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [activeTicketId, setActiveTicketId] = useState(null);
   const [replyText, setReplyText] = useState('');
